@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Fire & Smoke Detection Demo</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+<div class="bg-glow"></div>
+
+<div class="container">
+  <header class="hero">
+    <div class="flame-icon">🔥</div>
+    <h1>Fire &amp; Smoke Detection</h1>
+    <p class="subtitle">Demo YOLOv12 &mdash; nhận diện khói &amp; lửa theo thời gian thực</p>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="webcam"><span class="tab-icon">📹</span>Webcam</button>
+    <button class="tab-btn" data-tab="video"><span class="tab-icon">🎬</span>Upload Video</button>
+    <button class="tab-btn" data-tab="image"><span class="tab-icon">🖼️</span>Upload Ảnh</button>
+  </nav>
+
+  <main class="card">
+    <section id="webcam" class="tab-panel active">
+      <div class="panel-head">
+        <div>
+          <h2>Webcam Real-time</h2>
+          <p class="hint">Mở webcam của server và detect trực tiếp từng frame.</p>
+        </div>
+        <div class="live-indicator">
+          <span id="liveDot" class="status-dot"></span>
+          <span id="liveLabel">OFFLINE</span>
+        </div>
+      </div>
+      <div class="controls">
+        <button id="startWebcam" class="btn btn-primary">▶ Bắt đầu</button>
+        <button id="stopWebcam" class="btn btn-ghost" disabled>■ Dừng</button>
+      </div>
+      <div class="preview-frame">
+        <img id="webcamImg" alt="Webcam feed" />
+        <div id="webcamPlaceholder" class="placeholder">
+          <span class="placeholder-icon">📷</span>
+          <p>Camera chưa bật</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="video" class="tab-panel">
+      <div class="panel-head">
+        <div>
+          <h2>Upload Video</h2>
+          <p class="hint">Tải video lên, hệ thống xử lý và trả về video đã đánh dấu smoke/fire.</p>
+        </div>
+      </div>
+      <label id="videoDrop" class="dropzone" for="videoInput">
+        <input type="file" id="videoInput" accept="video/*" hidden />
+        <div class="dropzone-inner">
+          <span class="dz-icon">🎬</span>
+          <p><strong>Kéo thả video vào đây</strong> hoặc bấm để chọn file</p>
+          <p id="videoFileName" class="file-name"></p>
+        </div>
+      </label>
+      <button id="videoSubmit" class="btn btn-primary">Xử lý video</button>
+      <div id="videoStatus" class="status"></div>
+      <div id="videoProgressBar" class="progress-bar">
+        <div id="videoProgressFill" class="progress-fill"></div>
+      </div>
+      <div id="videoLog" class="log-box"></div>
+      <div class="preview-frame">
+        <video id="videoResult" controls></video>
+      </div>
+    </section>
+
+    <section id="image" class="tab-panel">
+      <div class="panel-head">
+        <div>
+          <h2>Upload Ảnh</h2>
+          <p class="hint">Tải ảnh lên để detect smoke/fire.</p>
+        </div>
+      </div>
+      <label id="imageDrop" class="dropzone" for="imageInput">
+        <input type="file" id="imageInput" accept="image/*" hidden />
+        <div class="dropzone-inner">
+          <span class="dz-icon">🖼️</span>
+          <p><strong>Kéo thả ảnh vào đây</strong> hoặc bấm để chọn file</p>
+          <p id="imageFileName" class="file-name"></p>
+        </div>
+      </label>
+      <button id="imageSubmit" class="btn btn-primary">Xử lý ảnh</button>
+      <div id="imageStatus" class="status"></div>
+      <div class="preview-frame">
+        <img id="imageResult" alt="Detection result" />
+      </div>
+      <div id="imageDetections" class="badges"></div>
+    </section>
+  </main>
+
+  <footer>
+    <p>YOLOv12n &middot; smoke / fire &middot; conf threshold 0.6</p>
+  </footer>
+</div>
+
+<script>
+const tabButtons = document.querySelectorAll(".tab-btn");
+const panels = document.querySelectorAll(".tab-panel");
+const webcamImg = document.getElementById("webcamImg");
+const webcamPlaceholder = document.getElementById("webcamPlaceholder");
+const startBtn = document.getElementById("startWebcam");
+const stopBtn = document.getElementById("stopWebcam");
+const liveDot = document.getElementById("liveDot");
+const liveLabel = document.getElementById("liveLabel");
+
+tabButtons.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    tabButtons.forEach((b) => b.classList.remove("active"));
+    panels.forEach((p) => p.classList.remove("active"));
+    btn.classList.add("active");
+    document.getElementById(btn.dataset.tab).classList.add("active");
+    if (btn.dataset.tab !== "webcam") {
+      stopBtn.click();
+    }
+  });
+});
+
+startBtn.addEventListener("click", () => {
+  webcamImg.src = "/video_feed?" + Date.now();
+  webcamImg.style.display = "block";
+  webcamPlaceholder.style.display = "none";
+  startBtn.disabled = true;
+  stopBtn.disabled = false;
+  liveDot.classList.add("live");
+  liveLabel.textContent = "LIVE";
+});
+
+stopBtn.addEventListener("click", () => {
+  webcamImg.src = "";
+  webcamImg.style.display = "none";
+  webcamPlaceholder.style.display = "flex";
+  startBtn.disabled = false;
+  stopBtn.disabled = true;
+  liveDot.classList.remove("live");
+  liveLabel.textContent = "OFFLINE";
+});
+
+function setupDropzone(dropId, inputId, fileNameId) {
+  const drop = document.getElementById(dropId);
+  const input = document.getElementById(inputId);
+  const fileName = document.getElementById(fileNameId);
+
+  input.addEventListener("change", () => {
+    fileName.textContent = input.files.length ? input.files[0].name : "";
+  });
+
+  ["dragenter", "dragover"].forEach((evt) =>
+    drop.addEventListener(evt, (e) => {
+      e.preventDefault();
+      drop.classList.add("dragover");
+    })
+  );
+  ["dragleave", "drop"].forEach((evt) =>
+    drop.addEventListener(evt, (e) => {
+      e.preventDefault();
+      drop.classList.remove("dragover");
+    })
+  );
+  drop.addEventListener("drop", (e) => {
+    if (e.dataTransfer.files.length) {
+      input.files = e.dataTransfer.files;
+      fileName.textContent = input.files[0].name;
+    }
+  });
+}
+
+setupDropzone("videoDrop", "videoInput", "videoFileName");
+setupDropzone("imageDrop", "imageInput", "imageFileName");
+
+function setStatus(el, text, kind) {
+  el.textContent = text;
+  el.className = "status" + (kind ? " status-" + kind : "");
+}
+
+const videoLog = document.getElementById("videoLog");
+const videoProgressBar = document.getElementById("videoProgressBar");
+const videoProgressFill = document.getElementById("videoProgressFill");
+let videoPollTimer = null;
+let videoLogCount = 0;
+
+function appendLogs(lines) {
+  lines.forEach((line) => {
+    const div = document.createElement("div");
+    div.textContent = line;
+    videoLog.appendChild(div);
+  });
+  videoLog.scrollTop = videoLog.scrollHeight;
+}
+
+function pollVideoJob(jobId) {
+  const status = document.getElementById("videoStatus");
+  const resultEl = document.getElementById("videoResult");
+  const btn = document.getElementById("videoSubmit");
+
+  videoPollTimer = setInterval(async () => {
+    try {
+      const res = await fetch(`/video_status/${jobId}`);
+      const job = await res.json();
+      if (job.error && job.status !== "error") {
+        clearInterval(videoPollTimer);
+        setStatus(status, "Lỗi: " + job.error, "error");
+        btn.disabled = false;
+        return;
+      }
+
+      if (job.logs.length > videoLogCount) {
+        appendLogs(job.logs.slice(videoLogCount));
+        videoLogCount = job.logs.length;
+      }
+
+      const pct = job.total ? Math.round((job.processed / job.total) * 100) : 0;
+      videoProgressFill.style.width = pct + "%";
+      setStatus(status, `⏳ Đang xử lý... ${pct}%`, "loading");
+
+      if (job.status === "done") {
+        clearInterval(videoPollTimer);
+        resultEl.src = job.video_url;
+        setStatus(status, "✅ Xử lý xong.", "success");
+        btn.disabled = false;
+      } else if (job.status === "error") {
+        clearInterval(videoPollTimer);
+        setStatus(status, "Lỗi: " + job.error, "error");
+        btn.disabled = false;
+      }
+    } catch (err) {
+      clearInterval(videoPollTimer);
+      setStatus(status, "Lỗi: " + err, "error");
+      btn.disabled = false;
+    }
+  }, 800);
+}
+
+document.getElementById("videoSubmit").addEventListener("click", async () => {
+  const input = document.getElementById("videoInput");
+  const status = document.getElementById("videoStatus");
+  const btn = document.getElementById("videoSubmit");
+  if (!input.files.length) {
+    setStatus(status, "Vui lòng chọn video.", "error");
+    return;
+  }
+  if (videoPollTimer) {
+    clearInterval(videoPollTimer);
+  }
+  videoLog.innerHTML = "";
+  videoLogCount = 0;
+  videoProgressFill.style.width = "0%";
+  btn.disabled = true;
+  setStatus(status, "⏳ Đang tải lên...", "loading");
+  const form = new FormData();
+  form.append("file", input.files[0]);
+  try {
+    const res = await fetch("/predict_video", { method: "POST", body: form });
+    const data = await res.json();
+    if (data.error) {
+      setStatus(status, "Lỗi: " + data.error, "error");
+      btn.disabled = false;
+      return;
+    }
+    pollVideoJob(data.job_id);
+  } catch (err) {
+    setStatus(status, "Lỗi: " + err, "error");
+    btn.disabled = false;
+  }
+});
+
+document.getElementById("imageSubmit").addEventListener("click", async () => {
+  const input = document.getElementById("imageInput");
+  const status = document.getElementById("imageStatus");
+  const resultEl = document.getElementById("imageResult");
+  const listEl = document.getElementById("imageDetections");
+  const btn = document.getElementById("imageSubmit");
+  if (!input.files.length) {
+    setStatus(status, "Vui lòng chọn ảnh.", "error");
+    return;
+  }
+  btn.disabled = true;
+  setStatus(status, "⏳ Đang xử lý...", "loading");
+  listEl.innerHTML = "";
+  const form = new FormData();
+  form.append("file", input.files[0]);
+  try {
+    const res = await fetch("/predict_image", { method: "POST", body: form });
+    const data = await res.json();
+    if (data.error) {
+      setStatus(status, "Lỗi: " + data.error, "error");
+      return;
+    }
+    resultEl.src = data.image_url;
+    data.detections.forEach((d) => {
+      const badge = document.createElement("span");
+      badge.className = "badge badge-" + d.class;
+      badge.textContent = `${d.class === "fire" ? "🔥" : "💨"} ${d.class} · ${(d.confidence * 100).toFixed(1)}%`;
+      listEl.appendChild(badge);
+    });
+    setStatus(
+      status,
+      data.detections.length ? `✅ Tìm thấy ${data.detections.length} đối tượng.` : "Không phát hiện smoke/fire.",
+      "success"
+    );
+  } catch (err) {
+    setStatus(status, "Lỗi: " + err, "error");
+  } finally {
+    btn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>

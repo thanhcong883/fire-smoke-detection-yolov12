@@ -1,0 +1,19 @@
+# Byte-compiled files
+__pycache__/
+*.pyc
+
+# Office lock files
+~$*.docx
+~$*.pptx
+
+# Runtime-generated app data
+static/uploads/*
+static/results/*
+!static/uploads/.gitkeep
+!static/results/.gitkeep
+
+# Test video (news footage, not for redistribution) and generic pretrained
+# checkpoints (re-downloadable from Ultralytics, not project-specific results)
+test.mp4
+output/yolo12s.pt
+output/yolo26n.pt
